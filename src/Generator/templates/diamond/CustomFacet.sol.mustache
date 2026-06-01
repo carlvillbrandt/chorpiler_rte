@@ -1,0 +1,17 @@
+//SPDX-License-Identifier: MIT
+pragma solidity ^0.8.9;
+
+import "../generated/ICustomTasks.sol";
+
+contract {{{customFacetName}}} is {{{customInterfaceName}}} {
+  event CustomTaskExecuted(bytes32 bindId);
+
+  {{#tasks}}
+  /// @inheritdoc {{{customInterfaceName}}}
+  /// @custom:chorpiler-bind {{{bindId}}}
+  function {{{functionName}}}() external override {
+    emit CustomTaskExecuted(keccak256(bytes("{{{bindId}}}")));
+  }
+
+  {{/tasks}}
+}

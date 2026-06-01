@@ -1,0 +1,10 @@
+//SPDX-License-Identifier: MIT
+pragma solidity ^0.8.9;
+
+interface {{{customInterfaceName}}} {
+  {{#customTasks}}
+  /// @notice Custom logic hook for {{{taskName}}}.
+  /// @custom:chorpiler-bind {{{bindId}}}
+  function {{{functionName}}}() external;
+  {{/customTasks}}
+}

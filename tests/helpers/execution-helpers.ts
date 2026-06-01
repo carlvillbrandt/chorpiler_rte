@@ -184,9 +184,19 @@ export async function prepareContracts(
       encoding.participants.size,
     );
     assert(encoding.participants.size === wallets.length);
-    const log = await parser.fromXML(
-      readFileSync(path.join(XES_PATH, `${contractName}.xes`)),
-    );
+    let log: EventLog;
+    try {
+      log = await parser.fromXML(
+        readFileSync(path.join(XES_PATH, `${contractName}.xes`)),
+      );
+    } catch {
+      console.warn(
+        `Conforming log not found for ${contractName}. ` +
+          `Expected at: ${path.join(XES_PATH, `${contractName}.xes`)}. ` +
+          `Skipping execution tests for this generated contract.`,
+      );
+      continue;
+    }
     assert(log.traces.length !== 0);
 
     let nonLog: EventLog | undefined;

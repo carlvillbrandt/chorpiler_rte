@@ -15,7 +15,6 @@ contract RentalAgreementUnfolded is IProcessExecution {
 
   // Case Variable conditions
   uint public conditions;
-
   function setConditions(uint _conditions) external {
     conditions = _conditions;
   }
@@ -29,7 +28,7 @@ contract RentalAgreementUnfolded is IProcessExecution {
     return tokenState[0];
   }
 
-  function enact(uint id) external {
+  function enact(uint id) public {
     uint _tokenState = tokenState[0];
 
     console.log(

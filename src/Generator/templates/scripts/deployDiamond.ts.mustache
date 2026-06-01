@@ -1,0 +1,90 @@
+import fs from "node:fs";
+import path from "node:path";
+import { network } from "hardhat";
+import { encodeFunctionData } from "viem";
+
+export async function deploy{{{modelID}}}Diamond(participants: `0x${string}`[], viemOverride?: any) {
+  const viem = viemOverride ?? (await network.connect()).viem;
+  const publicClient = await viem.getPublicClient();
+  const [owner] = await viem.getWalletClients();
+
+  const cutFacet = await viem.deployContract("DiamondCutFacet");
+  const diamond = await viem.deployContract("Diamond", [
+    owner.account.address,
+    cutFacet.address,
+  ]);
+  const loupeFacet = await viem.deployContract("DiamondLoupeFacet");
+  const processFacet = await viem.deployContract("ProcessLogicFacet");
+  const init = await viem.deployContract("DiamondInit");
+  {{#customFacets}}
+  const {{{varName}}} = await viem.deployContract("{{{facetName}}}");
+  {{/customFacets}}
+
+  const cut = [
+    {
+      facetAddress: loupeFacet.address,
+      action: 0,
+      functionSelectors: {{{loupeSelectors}}},
+    },
+    {
+      facetAddress: processFacet.address,
+      action: 0,
+      functionSelectors: {{{processSelectors}}},
+    },
+    {{#customFacets}}
+    {
+      facetAddress: {{{varName}}}.address,
+      action: 0,
+      functionSelectors: {{{selectors}}},
+    },
+    {{/customFacets}}
+  ];
+
+  const diamondCut = await viem.getContractAt("IDiamondCut", diamond.address);
+  const initCalldata = encodeFunctionData({
+    abi: init.abi,
+    functionName: "init",
+    args: [participants],
+  });
+  const diamondCutHash = await diamondCut.write.diamondCut([
+    cut,
+    init.address,
+    initCalldata,
+  ]);
+  await publicClient.waitForTransactionReceipt({ hash: diamondCutHash });
+
+  const deployment = {
+    modelID: "{{{modelID}}}",
+    diamond: diamond.address,
+    facets: {
+      DiamondCutFacet: cutFacet.address,
+      DiamondLoupeFacet: loupeFacet.address,
+      ProcessLogicFacet: processFacet.address,
+      {{#customFacets}}
+      "{{{facetName}}}": {{{varName}}}.address,
+      {{/customFacets}}
+    },
+    initializer: init.address,
+  };
+  const deploymentDir = path.join(process.cwd(), "contracts", "generated", "deployment");
+  fs.mkdirSync(deploymentDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(deploymentDir, "addresses.json"),
+    `${JSON.stringify(deployment, null, 2)}\n`,
+    "utf8",
+  );
+
+  return {
+    diamond,
+    cutFacet,
+    loupeFacet,
+    processFacet,
+    init,
+    customFacets: {
+      {{#customFacets}}
+      "{{{facetName}}}": {{{varName}}},
+      {{/customFacets}}
+    },
+    deployment,
+  };
+}

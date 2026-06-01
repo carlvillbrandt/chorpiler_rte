@@ -68,6 +68,14 @@ export class CaseVariable {
   ) {}
 }
 
+export interface CustomLogicEncoding {
+  requiresCustomLogic: boolean;
+  facetName: string;
+  functionName: string;
+  bindId: string;
+  selector?: string;
+}
+
 interface TransitionParams {
   id: string;
   consume: number;
@@ -77,6 +85,7 @@ interface TransitionParams {
   defaultBranch?: boolean;
   outTo?: Call | null;
   inFrom?: Call | null;
+  customLogic?: CustomLogicEncoding | null;
 }
 
 export class Transition {
@@ -88,6 +97,7 @@ export class Transition {
   public defaultBranch: boolean;
   public outTo: Call | null;
   public inFrom: Call | null;
+  public customLogic: CustomLogicEncoding | null;
 
   constructor({
     id,
@@ -98,6 +108,7 @@ export class Transition {
     defaultBranch = false,
     outTo = null,
     inFrom = null,
+    customLogic = null,
   }: TransitionParams) {
     this.id = id;
     this.consume = consume;
@@ -107,6 +118,7 @@ export class Transition {
     this.defaultBranch = defaultBranch;
     this.outTo = outTo;
     this.inFrom = inFrom;
+    this.customLogic = customLogic;
   }
 }
 

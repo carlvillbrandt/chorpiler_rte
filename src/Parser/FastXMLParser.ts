@@ -16,6 +16,7 @@ import { deleteFromArray } from "../util/helpers.js";
 import { InteractionNet } from "./InteractionNet.js";
 import { INetParser } from "./Parser.js";
 import { Message } from "./Elements/Message.js";
+import { CustomLogicBinding } from "./Elements/CustomLogic.js";
 
 enum Elements {
   rootElements = "definitions",
@@ -36,6 +37,9 @@ enum Elements {
   conditionExpression = "conditionExpression",
   parallelGateway = "parallelGateway",
   eventGateway = "eventBasedGateway",
+  extensionElements = "extensionElements",
+  properties = "properties",
+  property = "property",
   outs = "outgoing",
   ins = "incoming",
 }
@@ -51,6 +55,7 @@ enum Properties {
   innerPar = "@_innerParticipantRef",
   outerPar = "@_outerParticipantRef",
   message = "@_messageRef",
+  value = "@_value",
 }
 
 export class INetFastXMLParser implements INetParser {
@@ -189,6 +194,8 @@ export class INetFastXMLParser implements INetParser {
         );
 
         const translator = new INetFastXMLParser.INetTranslator();
+        translator.messages = this.messages;
+        translator.messageFlows = this.messageFlows;
         // set subNet participants
         const subNet = translator.iNet;
         subNet.participants.set(initiator.id, initiator);
@@ -237,6 +244,70 @@ export class INetFastXMLParser implements INetParser {
         respondents.push(this.iNet.participants.get(id)!);
       }
       return { initiator, respondents };
+    }
+
+    private asArray<T>(value: T | T[] | undefined | null): T[] {
+      if (value == null) return [];
+      return Array.isArray(value) ? value : [value];
+    }
+
+    private getExtensionProperties(element: any): Map<string, string> {
+      const properties = new Map<string, string>();
+      const extensionElements = this.asArray(element?.[Elements.extensionElements]);
+
+      for (const extensionElement of extensionElements) {
+        const propertyContainers = this.asArray(
+          extensionElement?.[Elements.properties],
+        );
+        for (const propertyContainer of propertyContainers) {
+          const propertyEntries = this.asArray(
+            propertyContainer?.[Elements.property],
+          );
+          for (const propertyEntry of propertyEntries) {
+            const name = propertyEntry?.[Properties.name];
+            if (!name) continue;
+            properties.set(name, propertyEntry?.[Properties.value] ?? "");
+          }
+        }
+      }
+
+      return properties;
+    }
+
+    private parseCustomLogic(element: any): CustomLogicBinding | undefined {
+      const extensionProperties = this.getExtensionProperties(element);
+      const facetMarker = extensionProperties.get("customFacet");
+      const requiresCustomLogic = extensionProperties.get("requiresCustomLogic");
+      const facetName = extensionProperties.get("customFacetName");
+      const functionName = extensionProperties.get("customFunction");
+      const bindId = extensionProperties.get("chorpilerBind");
+      const selector = extensionProperties.get("customSelector");
+
+      const explicitTrueValues = new Set(["true", "1", "yes"]);
+      const hasCustomProperty =
+        facetMarker != null ||
+        requiresCustomLogic != null ||
+        facetName != null ||
+        functionName != null ||
+        bindId != null ||
+        selector != null;
+
+      const markedTrue =
+        explicitTrueValues.has((facetMarker ?? "").toLowerCase()) ||
+        explicitTrueValues.has((requiresCustomLogic ?? "").toLowerCase());
+
+      if (!hasCustomProperty || (!markedTrue && !facetName && !functionName)) {
+        return undefined;
+      }
+
+      return {
+        requiresCustomLogic: true,
+        facetName,
+        functionName,
+        bindId: bindId ?? element[Properties.id],
+        selector,
+        source: "bpmn-extension",
+      };
     }
 
     private translateStartEvent(starts: any): this {
@@ -298,6 +369,7 @@ export class INetFastXMLParser implements INetParser {
             ),
           ),
         );
+        transition.customLogic = this.parseCustomLogic(task);
         this.translateIncomingFlows(transition, task[Elements.ins]);
         this.translateOutgoingFlows(transition, task[Elements.outs]);
       }
@@ -406,6 +478,7 @@ export class INetFastXMLParser implements INetParser {
         const gatewayID = gateway[Properties.id];
         const outs = gateway[Elements.outs];
         const ins = gateway[Elements.ins];
+        const gatewayCustomLogic = this.parseCustomLogic(gateway);
 
         if (outs.length === 1 && outs.length < ins.length) {
           // converging
@@ -420,6 +493,7 @@ export class INetFastXMLParser implements INetParser {
               id,
               new Label(LabelType.DataExclusiveIncoming),
             );
+            transition.customLogic = gatewayCustomLogic;
             this.linkSourceToTarget(
               this.setFlowPlace(flowID, new Place(flowID)),
               transition,
@@ -440,6 +514,10 @@ export class INetFastXMLParser implements INetParser {
               id,
               new Label(LabelType.DataExclusiveOutgoing),
             );
+            // A custom XOR gateway is represented by one BPMN binding. The
+            // branch transitions share that binding so the encoder can later
+            // collapse or route it as a single custom decision hook.
+            transition.customLogic = gatewayCustomLogic;
             // mark guards
             this.translateGuards(
               transition,
@@ -681,6 +759,7 @@ export class INetFastXMLParser implements INetParser {
 
   translateMessages(messages: any) {
     const parsed = new Map<string, Message>();
+    if (!messages) return parsed;
     for (const message of messages) {
       parsed.set(
         message[Properties.id],

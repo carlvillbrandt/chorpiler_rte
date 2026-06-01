@@ -6,6 +6,7 @@ import { INetParser } from "../src/Parser/Parser.js";
 import path from "path";
 import { BPMN_PATH } from "./config.js";
 import { INetFastXMLParser } from "../src/Parser/FastXMLParser.js";
+import { Transition } from "../src/Parser/Elements/Transition.js";
 
 const readFile = util.promisify(fs.readFile);
 
@@ -96,6 +97,41 @@ describe("Test BPMN choreography parsing", () => {
             );
           }
         });
+      });
+    });
+
+    describe("Parse custom logic metadata", () => {
+      it("attaches BPMN extension metadata to a custom task", async () => {
+        const data = await readFile(
+          path.join(
+            BPMN_PATH,
+            "edgecases",
+            "shouldsucceed",
+            "custom-task.bpmn",
+          ),
+        );
+        const [iNet] = await parser.fromXML(data);
+        const transition = iNet.elements.get("Task_CalculateTax");
+        assert.ok(transition instanceof Transition);
+        assert.equal(transition.customLogic?.requiresCustomLogic, true);
+        assert.equal(transition.customLogic?.facetName, "TaxFacet");
+        assert.equal(transition.customLogic?.functionName, "calculateTax");
+        assert.equal(transition.customLogic?.bindId, "Task_CalculateTax");
+      });
+
+      it("leaves tasks without extension metadata unchanged", async () => {
+        const data = await readFile(
+          path.join(
+            BPMN_PATH,
+            "edgecases",
+            "shouldsucceed",
+            "no-custom-task.bpmn",
+          ),
+        );
+        const [iNet] = await parser.fromXML(data);
+        const transition = iNet.elements.get("Task_Normal");
+        assert.ok(transition instanceof Transition);
+        assert.equal(transition.customLogic, undefined);
       });
     });
   });

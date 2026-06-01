@@ -15,7 +15,6 @@ contract IncidentManagement is IProcessExecution {
 
   // Case Variable resolved
   bool public resolved = false;
-
   function setResolved(bool _resolved) external {
     resolved = _resolved;
   }
@@ -28,7 +27,7 @@ contract IncidentManagement is IProcessExecution {
     return tokenState;
   }
 
-  function enact(uint id) external {
+  function enact(uint id) public {
     uint _tokenState = tokenState;
 
     console.log(

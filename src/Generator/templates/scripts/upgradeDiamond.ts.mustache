@@ -1,0 +1,38 @@
+import { network } from "hardhat";
+
+export async function upgrade{{{modelID}}}Diamond(diamondAddress: `0x${string}`, viemOverride?: any) {
+  const viem = viemOverride ?? (await network.connect()).viem;
+  const publicClient = await viem.getPublicClient();
+  const diamondCut = await viem.getContractAt("IDiamondCut", diamondAddress);
+  const zeroAddress = "0x0000000000000000000000000000000000000000";
+  {{#facetDeployments}}
+  const {{{varName}}} = await viem.deployContract("{{{facetName}}}");
+  {{/facetDeployments}}
+
+  const cut = [
+    {{#addCuts}}
+    {
+      facetAddress: {{{varName}}}.address,
+      action: {{{action}}},
+      functionSelectors: {{{selectors}}},
+    },
+    {{/addCuts}}
+    {{#replaceCuts}}
+    {
+      facetAddress: {{{varName}}}.address,
+      action: {{{action}}},
+      functionSelectors: {{{selectors}}},
+    },
+    {{/replaceCuts}}
+    {{#removeCuts}}
+    {
+      facetAddress: zeroAddress,
+      action: {{{action}}},
+      functionSelectors: {{{selectors}}},
+    },
+    {{/removeCuts}}
+  ];
+  const diamondCutHash = await diamondCut.write.diamondCut([cut, zeroAddress, "0x"]);
+  await publicClient.waitForTransactionReceipt({ hash: diamondCutHash });
+  return { diamondCut, cut };
+}

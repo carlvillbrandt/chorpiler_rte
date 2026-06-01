@@ -34,7 +34,7 @@ contract CallChoreo is IProcessExecution {
     return tokenState;
   }
 
-  function enact(uint id) external {
+  function enact(uint id) public {
     uint _tokenState = tokenState;
 
     console.log(

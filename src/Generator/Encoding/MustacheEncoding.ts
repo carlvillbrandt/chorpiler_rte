@@ -5,6 +5,14 @@ import { capitalize } from "../../util/helpers.js";
 import { CompileOptions } from "../TemplateEngine.js";
 import { CallType } from "../../Parser/Elements/Call.js";
 import { Message } from "../../Parser/Elements/Message.js";
+import {
+  interfaceNameForCustomTasks,
+  shortStableSuffix,
+} from "../NameUtils.js";
+import {
+  selectorForSignature,
+  toSignatureString,
+} from "../SoliditySignature.js";
 
 class MustacheProcessEncoding {
   constructor(
@@ -27,6 +35,7 @@ class MustacheProcessEncoding {
   static fromEncoding(
     encoding: Encoding.Process,
     isInstanced: boolean = false,
+    customTaskByBindId: Map<string, CustomTask> = new Map(),
   ) {
     const states = new Map<number, Encoding.Transition[]>();
     const taskWithCaseVar = new Array<TaskWithCaseVar>();
@@ -42,7 +51,11 @@ class MustacheProcessEncoding {
             taskWithCaseVar.push(
               new TaskWithCaseVar(
                 consume.toString(),
-                this.convertTransition(transition, isInstanced),
+                this.convertTransition(
+                  transition,
+                  isInstanced,
+                  customTaskByBindId,
+                ),
                 transition.message,
               ),
             );
@@ -64,7 +77,8 @@ class MustacheProcessEncoding {
       MustacheProcessEncoding.convertStates(
         states,
         isInstanced,
-        transitionsWithCaseVar,
+        new Set(),
+        customTaskByBindId,
       ),
       taskWithCaseVar,
     );
@@ -74,6 +88,7 @@ class MustacheProcessEncoding {
     states: Map<number, Encoding.Transition[]>,
     isInstanced: boolean,
     excludeTransitions: Set<Encoding.Transition> = new Set(),
+    customTaskByBindId: Map<string, CustomTask> = new Map(),
   ): State[] {
     const stateArray = Array.from(states.entries()).map(
       ([consume, transitions]) => {
@@ -85,7 +100,7 @@ class MustacheProcessEncoding {
         return new State(
           consume.toString(),
           filteredTransitions.map((t) =>
-            this.convertTransition(t, isInstanced),
+            this.convertTransition(t, isInstanced, customTaskByBindId),
           ),
         );
       },
@@ -100,7 +115,11 @@ class MustacheProcessEncoding {
   private static convertTransition(
     t: Encoding.Transition,
     isInstanced: boolean,
+    customTaskByBindId: Map<string, CustomTask> = new Map(),
   ): Transition {
+    const customTask = t.customLogic
+      ? customTaskByBindId.get(t.customLogic.bindId) ?? null
+      : null;
     return new Transition(
       t.consume.toString(),
       t.produce.toString(),
@@ -118,6 +137,7 @@ class MustacheProcessEncoding {
       (t.outTo ? isSubChoreography(t.outTo) : false) ||
         (t.inFrom ? isSubChoreography(t.inFrom) : false),
       isInstanced,
+      customTask,
     );
   }
 
@@ -144,6 +164,8 @@ export class MustacheEncoding
     public isCalled: boolean = false,
     public isInstanced: boolean = false,
     public subProcesses: MustacheProcessEncoding[] = [],
+    public customTasks: CustomTask[] = [],
+    public customInterfaceName: string = interfaceNameForCustomTasks("Process"),
     ...args: ConstructorParameters<typeof MustacheProcessEncoding>
   ) {
     super(...args);
@@ -152,15 +174,25 @@ export class MustacheEncoding
 
   hasSubProcesses = () => this.subProcesses.length > 0;
   numberOfProcesses = () => (this.subProcesses.length + 1).toString();
+  hasCustomTasks = () => this.customTasks.length > 0;
 
   static fromEncoding(encoding: Encoding.MainProcess): MustacheEncoding {
+    const customTasks = collectCustomTasks(encoding);
+    const customTaskByBindId = new Map(
+      customTasks.map((task) => [task.bindId, task]),
+    );
     const main = MustacheProcessEncoding.fromEncoding(
       encoding,
       encoding.isInstanced,
+      customTaskByBindId,
     );
     const subProcesses = Array.from(encoding.subProcesses.values()).map(
       (subProcess) =>
-        MustacheProcessEncoding.fromEncoding(subProcess, encoding.isInstanced),
+        MustacheProcessEncoding.fromEncoding(
+          subProcess,
+          encoding.isInstanced,
+          customTaskByBindId,
+        ),
     );
     //console.log(encoding.states);
 
@@ -169,6 +201,8 @@ export class MustacheEncoding
       encoding.isCalled,
       encoding.isInstanced,
       subProcesses,
+      customTasks,
+      interfaceNameForCustomTasks(encoding.modelID),
       main.id,
       main.modelID,
       main.participants,
@@ -200,6 +234,7 @@ class Transition {
     public isCall: boolean,
     public isSub: boolean,
     public isInstanced: boolean,
+    public customTask: CustomTask | null = null,
   ) {
     const conditionParts: string[] = [];
 
@@ -252,6 +287,7 @@ class Transition {
   hasConditions = () => {
     return this.conditions.length > 0;
   };
+  hasCustomTask = () => this.customTask !== null;
 }
 
 class State {
@@ -316,6 +352,7 @@ class TransitionTarget {
  */
 class CaseVariable {
   public functionName: string;
+  public parameterType: string;
 
   constructor(
     public name: string,
@@ -324,6 +361,7 @@ class CaseVariable {
     public setters: boolean,
   ) {
     this.functionName = "set" + capitalize(name);
+    this.parameterType = parameterTypeFor(type);
   }
 }
 
@@ -341,6 +379,7 @@ class TaskWithCaseVar {
   public isSub: boolean;
   public isInstanced: boolean;
   public message: Message | null;
+  public caseVariableParameterType: string;
   public conditionParts: string[];
   public conditionString: string;
 
@@ -362,6 +401,9 @@ class TaskWithCaseVar {
     this.isCall = transition.isCall;
     this.isSub = transition.isSub;
     this.message = message;
+    this.caseVariableParameterType = message?.caseVariable
+      ? parameterTypeFor(message.caseVariable.type)
+      : "";
 
     this.conditionParts = [];
 
@@ -399,10 +441,92 @@ class TaskWithCaseVar {
   }
 }
 
+class CustomTask {
+  public signature: string;
+  public selector: `0x${string}`;
+  public last = false;
+
+  constructor(
+    public bindId: string,
+    public taskName: string,
+    public functionName: string,
+    public facetName: string,
+  ) {
+    this.signature = toSignatureString({
+      name: functionName,
+      inputs: [],
+      outputs: [],
+    });
+    this.selector = selectorForSignature(this.signature);
+  }
+}
+
+function collectCustomTasks(encoding: Encoding.MainProcess): CustomTask[] {
+  const transitions = [
+    ...Array.from(encoding.transitions.values()),
+    ...Array.from(encoding.subProcesses.values()).flatMap((process) =>
+      Array.from(process.transitions.values()),
+    ),
+  ];
+  const customTransitions = transitions.filter(
+    (transition): transition is Encoding.Transition =>
+      transition.customLogic?.requiresCustomLogic === true,
+  );
+  const functionCounts = new Map<string, number>();
+  for (const transition of customTransitions) {
+    const functionName = transition.customLogic!.functionName;
+    functionCounts.set(functionName, (functionCounts.get(functionName) ?? 0) + 1);
+  }
+
+  const seenBindings = new Set<string>();
+  const tasks = customTransitions
+    .filter((transition) => {
+      const bindId = transition.customLogic!.bindId;
+      if (seenBindings.has(bindId)) return false;
+      seenBindings.add(bindId);
+      return true;
+    })
+    .map((transition) => {
+      const customLogic = transition.customLogic!;
+      const taskName =
+        transition instanceof Encoding.InitiatedTransition
+          ? transition.taskName
+          : customLogic.bindId;
+      const functionName =
+        (functionCounts.get(customLogic.functionName) ?? 0) > 1
+          ? `${customLogic.functionName}_${shortStableSuffix(customLogic.bindId)}`
+          : customLogic.functionName;
+      return new CustomTask(
+        customLogic.bindId,
+        taskName,
+        functionName,
+        customLogic.facetName,
+      );
+    });
+
+  if (tasks.length > 0) {
+    tasks[tasks.length - 1].last = true;
+  }
+  return tasks;
+}
+
 function isCallChoreography(call: Encoding.Call): boolean {
   return call?.type === CallType.CallChoreography;
 }
 
 function isSubChoreography(call: Encoding.Call): boolean {
   return call?.type === CallType.SubChoreography;
+}
+
+function needsMemoryLocation(type: string): boolean {
+  const normalized = type.trim();
+  return (
+    normalized === "string" ||
+    normalized === "bytes" ||
+    normalized.endsWith("[]")
+  );
+}
+
+function parameterTypeFor(type: string): string {
+  return needsMemoryLocation(type) ? `${type} memory` : type;
 }

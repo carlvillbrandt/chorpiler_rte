@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="Definitions_CustomTask" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:choreography id="CustomTaskProcess">
+    <bpmn:participant id="Participant_Customer" name="Customer" />
+    <bpmn:participant id="Participant_Service" name="Service" />
+    <bpmn:startEvent id="StartEvent_CustomTask">
+      <bpmn:outgoing>Flow_Start_Task</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:choreographyTask id="Task_CalculateTax" name="Calculate Tax" initiatingParticipantRef="Participant_Customer">
+      <bpmn:extensionElements>
+        <camunda:properties>
+          <camunda:property name="customFacet" value="true" />
+          <camunda:property name="customFacetName" value="TaxFacet" />
+          <camunda:property name="customFunction" value="calculateTax" />
+        </camunda:properties>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Start_Task</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_End</bpmn:outgoing>
+      <bpmn:participantRef>Participant_Customer</bpmn:participantRef>
+      <bpmn:participantRef>Participant_Service</bpmn:participantRef>
+    </bpmn:choreographyTask>
+    <bpmn:endEvent id="EndEvent_CustomTask">
+      <bpmn:incoming>Flow_Task_End</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Task" sourceRef="StartEvent_CustomTask" targetRef="Task_CalculateTax" />
+    <bpmn:sequenceFlow id="Flow_Task_End" sourceRef="Task_CalculateTax" targetRef="EndEvent_CustomTask" />
+  </bpmn:choreography>
+</bpmn:definitions>

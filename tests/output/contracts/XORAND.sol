@@ -15,7 +15,6 @@ contract XORAND is IProcessExecution {
 
   // Case Variable items
   bool public items = false;
-
   function setItems(bool _items) external {
     items = _items;
   }
@@ -28,7 +27,7 @@ contract XORAND is IProcessExecution {
     return tokenState;
   }
 
-  function enact(uint id) external {
+  function enact(uint id) public {
     uint _tokenState = tokenState;
 
     console.log(

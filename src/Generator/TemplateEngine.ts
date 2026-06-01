@@ -6,6 +6,10 @@ import { CaseVariable } from "./Encoding/Encoding.js";
 import { INetEncoder } from "./Encoder.js";
 import { MustacheEncoding } from "./Encoding/MustacheEncoding.js";
 import { TriggerEncoding } from "./Encoding/TriggerEncoding.js";
+import {
+  GeneratedFileSet,
+  generatedSol,
+} from "./GeneratedFile.js";
 
 const readFile = util.promisify(fs.readFile);
 
@@ -17,47 +21,38 @@ export interface CompileOptions {
   debug: boolean; // add Hardhat's console.log debug info
 }
 
+export interface CompileOptionsInput {
+  unfoldSubNets?: boolean;
+  loopProtection?: boolean;
+  events?: boolean;
+  debug?: boolean;
+}
+
 export interface ITemplateEngine {
   addCaseVariable(variable: CaseVariable): void;
   deleteCaseVariable(variableName: string): boolean;
   getCaseVariable(variableName: string): CaseVariable | undefined;
-  compile(options?: {
-    unfoldSubNets?: boolean;
-    loopProtection?: boolean;
-    events?: boolean;
-    debug?: boolean;
-  }): Promise<{ target: string; encoding: TriggerEncoding }>;
+  compile(
+    options?: CompileOptionsInput,
+  ): Promise<{ target: string; encoding: TriggerEncoding }>;
+  compileFiles(options?: CompileOptionsInput): Promise<GeneratedFileSet>;
   setTemplatePath(path: string): void;
   getTemplate(): Promise<string>;
 }
 
 export abstract class TemplateEngine implements ITemplateEngine {
-  private addressList = new Map<string, string>();
+  protected addressList = new Map<string, string>();
 
   constructor(
     public iNet: InteractionNet,
     private templatePath: string,
-    private caseVariables = new Map<string, CaseVariable>(),
-    private templatePartials = new Array<{ partial: string; path: string }>(),
+    protected caseVariables = new Map<string, CaseVariable>(),
+    protected templatePartials = new Array<{ partial: string; path: string }>(),
     private isInstanced: boolean = false,
   ) {}
 
-  async compile(_options?: {
-    unfoldSubNets?: boolean;
-    loopProtection?: boolean;
-    events?: boolean;
-    debug?: boolean;
-  }) {
-    const options = {
-      unfoldSubNets: _options?.unfoldSubNets ?? false,
-      loopProtection: _options?.loopProtection ?? true,
-      events: _options?.events ?? false,
-      debug: _options?.debug ?? false,
-    };
-    if (this.iNet.initial == null || this.iNet.end == null) {
-      throw new Error("Invalid InteractionNet");
-    }
-    const iNet: InteractionNet = { ...this.iNet }; // Deep copy: why?
+  async compile(_options?: CompileOptionsInput) {
+    const { iNet, gen } = this.buildEncoding(_options);
     const template: string = await this.getTemplate();
     const partials = this.templatePartials.reduce(
       (acc: Record<string, string>, partial) => {
@@ -67,11 +62,48 @@ export abstract class TemplateEngine implements ITemplateEngine {
       {},
     );
 
+    return {
+      target: Mustache.render(
+        template,
+        MustacheEncoding.fromEncoding(gen),
+        partials,
+      ),
+      encoding: TriggerEncoding.fromEncoding(gen),
+    };
+  }
+
+  async compileFiles(options?: CompileOptionsInput): Promise<GeneratedFileSet> {
+    const compiled = await this.compile(options);
+    return {
+      files: [
+        generatedSol(`${this.iNet.id || "Process"}.sol`, compiled.target),
+      ],
+      encoding: compiled.encoding,
+    };
+  }
+
+  protected resolveCompileOptions(_options?: CompileOptionsInput): CompileOptions {
+    return {
+      unfoldSubNets: _options?.unfoldSubNets ?? false,
+      loopProtection: _options?.loopProtection ?? true,
+      events: _options?.events ?? false,
+      debug: _options?.debug ?? false,
+    };
+  }
+
+  protected buildEncoding(_options?: CompileOptionsInput): {
+    iNet: InteractionNet;
+    gen: ReturnType<INetEncoder["generate"]>;
+  } {
+    const options = this.resolveCompileOptions(_options);
+    if (this.iNet.initial == null || this.iNet.end == null) {
+      throw new Error("Invalid InteractionNet");
+    }
+    const iNet: InteractionNet = { ...this.iNet };
     const encoder = new INetEncoder();
     const gen = encoder.generate(iNet, options, this.isInstanced);
     gen.caseVariables = this.caseVariables;
     for (const message of iNet.namedMessages.values()) {
-      let match = undefined;
       for (const [name, variable] of gen.caseVariables) {
         if (name == message.label) {
           variable.linkedMessage = message;
@@ -86,7 +118,6 @@ export abstract class TemplateEngine implements ITemplateEngine {
       );
     }
 
-    // add the address of each callAddresses to the Call class in callList, match them based on the key of the map
     for (const [callID, address] of this.addressList.entries()) {
       const call = gen.callList.get(callID);
       if (call != undefined) {
@@ -94,14 +125,7 @@ export abstract class TemplateEngine implements ITemplateEngine {
       }
     }
 
-    return {
-      target: Mustache.render(
-        template,
-        MustacheEncoding.fromEncoding(gen),
-        partials,
-      ),
-      encoding: TriggerEncoding.fromEncoding(gen),
-    };
+    return { iNet, gen };
   }
 
   addCaseVariable(variable: CaseVariable) {

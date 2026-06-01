@@ -60,7 +60,7 @@ contract {{{modelID}}} is IProcessExecution {
   }
 
   {{#taskWithCaseVar}}
-  function {{{modelID}}}({{#isInstanced}}uint instance, {{/isInstanced}}{{{message.caseVariable.type}}} _{{{message.caseVariable.name}}}) external {
+  function {{{modelID}}}({{#isInstanced}}uint instance, {{/isInstanced}}{{{caseVariableParameterType}}} _{{{message.caseVariable.name}}}) external {
     require(tokenState & {{{consume}}} == {{{consume}}});
     {{{conditionString}}}
 
@@ -87,10 +87,18 @@ contract {{{modelID}}} is IProcessExecution {
     {{/isInstanced}}
     {{/hasSubProcesses}}
     {{#options.debug}}
+    {{^hasSubProcesses}}
     console.log(
       "{{{modelID}}}: new token state is %d",
-       _tokenState
+       tokenState
     );
+    {{/hasSubProcesses}}
+    {{#hasSubProcesses}}
+    console.log(
+      "{{{modelID}}}: new token state is %d",
+       tokenState[{{id}}]
+    );
+    {{/hasSubProcesses}}
 
     {{/options.debug}}
     if (tokenState != 0) {
@@ -99,7 +107,7 @@ contract {{{modelID}}} is IProcessExecution {
   }
 
   {{/taskWithCaseVar}}
-  function enact(uint id) external {
+  function enact(uint id) public {
     {{> execution}}
   }
 

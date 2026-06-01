@@ -1,0 +1,118 @@
+//SPDX-License-Identifier: MIT
+pragma solidity ^0.8.9;
+
+{{#options.debug}}
+import "hardhat/console.sol";
+
+{{/options.debug}}
+import "./IProcessLogicFacet.sol";
+import "./ProcessStorage.sol";
+{{#hasCustomTasks}}
+import "./ICustomTasks.sol";
+{{/hasCustomTasks}}
+
+contract ProcessLogicFacet is IProcessLogicFacet {
+  {{#options.events}}
+  event Task(uint256 id);
+  {{/options.events}}
+  {{#hasCalls}}
+  event NewInstance(uint256 id, uint256 instanceID);
+  {{/hasCalls}}
+
+  function getTokenState() external view override returns (uint256) {
+    ProcessStorage.Layout storage ps = ProcessStorage.layout();
+    {{^hasSubProcesses}}
+    return ps.tokenState;
+    {{/hasSubProcesses}}
+    {{#hasSubProcesses}}
+    return ps.subProcessTokenState[0];
+    {{/hasSubProcesses}}
+  }
+
+  {{#caseVariables}}
+  function {{{name}}}() external view returns ({{{type}}}) {
+    return ProcessStorage.layout().{{{name}}};
+  }
+
+  {{#setters}}
+  function {{{functionName}}}({{{parameterType}}} _{{{name}}}) external {
+    ProcessStorage.layout().{{{name}}} = _{{{name}}};
+  }
+
+  {{/setters}}
+  {{/caseVariables}}
+  function enact(uint256 id) external override {
+    ProcessStorage.Layout storage ps = ProcessStorage.layout();
+    address[{{{numberOfParticipants}}}] storage participants = ps.participants;
+    {{#hasCalls}}
+    uint256[{{{numberOfCalls}}}] storage instanceList = ps.instanceList;
+    {{/hasCalls}}
+    {{^hasSubProcesses}}
+    uint256 _tokenState = ps.tokenState;
+    {{/hasSubProcesses}}
+    {{#hasSubProcesses}}
+    uint256[{{{numberOfProcesses}}}] storage tokenState = ps.subProcessTokenState;
+    uint256 _tokenState = tokenState[{{id}}];
+    {{/hasSubProcesses}}
+
+    while (_tokenState != 0) {
+      {{#states}}
+      if (_tokenState & {{{consume}}} == {{{consume}}}) {
+        {{#transitions}}
+        {{#hasConditions}}
+        if ({{{conditionString}}}) {
+        {{/hasConditions}}
+          {{#isDecision}}
+          {{^defaultBranch}}
+          if ({{{decision}}}) {
+          {{/defaultBranch}}
+          {{#defaultBranch}}
+          else {
+          {{/defaultBranch}}
+          {{/isDecision}}
+            {{#customTask}}
+            {{{customInterfaceName}}}(address(this)).{{{functionName}}}();
+            {{/customTask}}
+            _tokenState &= ~uint256({{{consume}}});
+            {{#outTo}}
+            {{#isSub}}
+            tokenState[{{outTo.call.id}}] = 1;
+            {{/isSub}}
+            {{/outTo}}
+            {{#produce}}
+            _tokenState |= {{{produce}}};
+            {{/produce}}
+            {{#options.events}}{{#taskID}}
+            emit Task({{{taskID}}});
+            {{/taskID}}{{/options.events}}
+            {{#isEnd}}
+            break;
+            {{/isEnd}}
+            {{^isEnd}}
+            {{#initiator}}
+            {{#options.loopProtection}}
+            id = 0;
+            {{/options.loopProtection}}
+            {{/initiator}}
+            continue;
+            {{/isEnd}}
+          {{#isDecision}}
+          }
+          {{/isDecision}}
+        {{#hasConditions}}
+        }
+        {{/hasConditions}}
+        {{/transitions}}
+      }
+      {{/states}}
+      break;
+    }
+
+    {{^hasSubProcesses}}
+    ps.tokenState = _tokenState;
+    {{/hasSubProcesses}}
+    {{#hasSubProcesses}}
+    tokenState[{{id}}] = _tokenState;
+    {{/hasSubProcesses}}
+  }
+}

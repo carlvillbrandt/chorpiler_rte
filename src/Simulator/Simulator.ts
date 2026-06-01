@@ -1,6 +1,8 @@
 import fs from "fs";
 import Mustache from "mustache";
+import os from "os";
 import path from "path";
+import { execFileSync } from "child_process";
 import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9,6 +11,7 @@ import { CaseVariable } from "../Generator/Encoding/Encoding.js";
 import { TriggerEncoding } from "../Generator/Encoding/TriggerEncoding.js";
 import { GeneratorConstructor } from "../Generator/Generator.js";
 import SolDefaultContractGenerator from "../Generator/target/Sol/DefaultGenerator.js";
+import SolDiamondContractGenerator from "../Generator/target/Sol/DiamondGenerator.js";
 import { TemplateEngine } from "../Generator/TemplateEngine.js";
 import { Transition } from "../Parser/Elements/Transition.js";
 import { Place } from "../Parser/Elements/Place.js";
@@ -26,6 +29,8 @@ import { XESFastXMLParser } from "../util/EventLog/XESFastXMLParser.js";
 import { IXESParser } from "../util/EventLog/XESParser.js";
 import { INetEncoder } from "../Generator/Encoder.js";
 import { InteractionNet } from "../Parser/InteractionNet.js";
+import { GeneratedFileSet, jsonFile } from "../Generator/GeneratedFile.js";
+import { writeGeneratedFileSet } from "../Generator/FileSetWriter.js";
 
 const LOGGING_ENABLED = false; // Toggleable logging
 
@@ -39,6 +44,7 @@ export interface ContractGenerationOptions {
   loopProtection?: boolean;
   parseConditions?: boolean;
   maxTraces?: number;
+  contractOutputMode?: "single-file" | "file-set";
 }
 
 export interface SimulatorConfig {
@@ -49,6 +55,7 @@ export interface SimulatorConfig {
   xesParser?: IXESParser;
   contractDir?: string;
   generatorType?: GeneratorConstructor;
+  contractOutputMode?: "single-file" | "file-set";
   fileFilter?: (filename: string) => boolean;
   outputFormat?: {
     xes?: boolean;
@@ -61,6 +68,30 @@ export interface SimulatorConfig {
   };
 }
 
+export interface DiamondSimulationConfig {
+  bpmnPath: string;
+  xesPath?: string;
+  outputDir?: string;
+  participants?: `0x${string}`[];
+  deployMocks?: boolean;
+}
+
+export interface DiamondSimulationTraceStep {
+  modelID: string;
+  name: string;
+  taskId: number;
+  initiator: number;
+}
+
+export interface DiamondSimulationResult {
+  outputDir: string;
+  diamondAddress: `0x${string}`;
+  facets: Record<string, `0x${string}`>;
+  tracesReplayed: number;
+  eventsReplayed: number;
+  finalTokenState: number;
+}
+
 export class Simulator {
   public readonly workdir: string;
   public readonly bpmnDir: string;
@@ -69,6 +100,7 @@ export class Simulator {
   public readonly xesParser: IXESParser;
   public readonly contractDir: string;
   public readonly generatorType: GeneratorConstructor;
+  public readonly contractOutputMode: "single-file" | "file-set";
   public readonly fileFilter: (filename: string) => boolean;
   public readonly logging: boolean;
 
@@ -81,6 +113,7 @@ export class Simulator {
     this.contractDir =
       config.contractDir ?? path.join(this.workdir, "data", "generated");
     this.generatorType = config.generatorType ?? SolDefaultContractGenerator;
+    this.contractOutputMode = config.contractOutputMode ?? "single-file";
     this.fileFilter =
       config.fileFilter ?? ((filename: string) => filename.endsWith(".bpmn"));
     this.logging = config.logging?.enabled ?? true;
@@ -157,7 +190,12 @@ export class Simulator {
             ),
           );
 
-          const contract = await this.compileContract(generator, options);
+          const outputMode =
+            options.contractOutputMode ?? this.contractOutputMode;
+          const contract =
+            outputMode === "file-set"
+              ? await this.compileContractFiles(generator, options, iNet.id)
+              : await this.compileContract(generator, options);
           if (!contract) {
             console.warn(
               `No contract generated for ${file} (net ${i}), skipping.`,
@@ -166,7 +204,14 @@ export class Simulator {
           }
 
           const baseName = iNet.id;
-          this.writeContractFiles(contract, baseName);
+          if (outputMode === "file-set") {
+            this.writeContractFileSet(contract as GeneratedFileSet);
+          } else {
+            this.writeContractFiles(
+              contract as { target: string; encoding: TriggerEncoding },
+              baseName,
+            );
+          }
 
           console.log(
             `Generated contract (${baseName}) written to ${this.contractDir}`,
@@ -179,6 +224,65 @@ export class Simulator {
         continue;
       }
     }
+  }
+
+  async simulateDiamondExecution(
+    config: DiamondSimulationConfig,
+  ): Promise<DiamondSimulationResult> {
+    const requestedOutputDir = path.resolve(
+      config.outputDir ??
+        fs.mkdtempSync(path.join(os.tmpdir(), "chorpiler-diamond-sim-")),
+    );
+    fs.mkdirSync(requestedOutputDir, { recursive: true });
+    const outputDir = fs.realpathSync(requestedOutputDir);
+
+    const model = fs.readFileSync(config.bpmnPath);
+    const nets = await this.bpmnParser.fromXML(model);
+    const iNet = nets[0];
+    if (!iNet) {
+      throw new Error(`No choreography model found in ${config.bpmnPath}`);
+    }
+
+    const generator = new SolDiamondContractGenerator(iNet);
+    const fileSet = await generator.compileFiles({ events: true });
+    writeGeneratedFileSet(fileSet, { rootDir: outputDir });
+
+    this.prepareDiamondSimulationProject(outputDir);
+
+    const instructions = {
+      modelID: iNet.id,
+      participantCount: fileSet.encoding.participants.size,
+      participants: config.participants,
+      traces: await this.buildDiamondSimulationTraces(
+        fileSet.encoding,
+        config.xesPath,
+      ),
+    };
+
+    fs.writeFileSync(
+      path.join(outputDir, "diamond-simulation.input.json"),
+      `${JSON.stringify(instructions, null, 2)}\n`,
+      "utf8",
+    );
+    fs.mkdirSync(path.join(outputDir, "test"), { recursive: true });
+    fs.writeFileSync(
+      path.join(outputDir, "test", "diamond-simulation.ts"),
+      diamondSimulationTestSource(),
+      "utf8",
+    );
+
+    this.runDiamondSimulationCommand(outputDir, "npx", ["hardhat", "compile"]);
+    this.runDiamondSimulationCommand(outputDir, "node", [
+      "--import",
+      "tsx/esm",
+      "test/diamond-simulation.ts",
+    ]);
+
+    const resultPath = path.join(outputDir, "diamond-simulation.result.json");
+    for (let attempt = 0; attempt < 20 && !fs.existsSync(resultPath); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return JSON.parse(fs.readFileSync(resultPath, "utf8")) as DiamondSimulationResult;
   }
 
   private writeLogFile(traces: Trace[], baseName: string): void {
@@ -232,6 +336,124 @@ export class Simulator {
       loopProtection: options.loopProtection ?? false,
     });
     return contract;
+  }
+
+  private async compileContractFiles(
+    contractGenerator: TemplateEngine,
+    options: ContractGenerationOptions,
+    baseName: string,
+  ): Promise<GeneratedFileSet> {
+    const fileSet = await contractGenerator.compileFiles({
+      unfoldSubNets: options.unfoldSubNets ?? true,
+      loopProtection: options.loopProtection ?? false,
+    });
+    const hasEncodingFile = fileSet.files.some((file) =>
+      file.path.endsWith(".trigger-encoding.json"),
+    );
+    if (!hasEncodingFile) {
+      fileSet.files.push(
+        jsonFile(
+          `contracts/generated/${baseName}.trigger-encoding.json`,
+          JSON.stringify(TriggerEncoding.toJSON(fileSet.encoding)),
+        ),
+      );
+    }
+    return fileSet;
+  }
+
+  private writeContractFileSet(fileSet: GeneratedFileSet): void {
+    writeGeneratedFileSet(fileSet, { rootDir: this.contractDir });
+  }
+
+  private async buildDiamondSimulationTraces(
+    encoding: TriggerEncoding,
+    xesPath?: string,
+  ): Promise<DiamondSimulationTraceStep[][]> {
+    if (xesPath) {
+      const log = await this.xesParser.fromXML(fs.readFileSync(xesPath));
+      return log.traces
+        .map((trace) =>
+          trace.events
+            .filter((event) => event.name !== "NooP")
+            .map((event) => {
+              const task = encoding.tasks.get(event.id);
+              if (!task) {
+                throw new Error(
+                  `XES event ${event.id} does not map to a generated task`,
+                );
+              }
+              return {
+                modelID: event.id,
+                name: event.name,
+                taskId: task.encoding,
+                initiator: task.initiator,
+              };
+            }),
+        )
+        .filter((trace) => trace.length > 0);
+    }
+
+    return [
+      Array.from(encoding.tasks.entries())
+        .sort(([, a], [, b]) => a.encoding - b.encoding)
+        .map(([modelID, task]) => ({
+          modelID,
+          name: modelID,
+          taskId: task.encoding,
+          initiator: task.initiator,
+        })),
+    ];
+  }
+
+  private prepareDiamondSimulationProject(outputDir: string): void {
+    const packageJsonPath = path.join(outputDir, "package.json");
+    if (!fs.existsSync(packageJsonPath)) {
+      fs.writeFileSync(
+        packageJsonPath,
+        `${JSON.stringify({ type: "module" }, null, 2)}\n`,
+        "utf8",
+      );
+    }
+
+    const sourceNodeModules = path.join(process.cwd(), "node_modules");
+    const targetNodeModules = path.join(outputDir, "node_modules");
+    if (fs.existsSync(sourceNodeModules) && !fs.existsSync(targetNodeModules)) {
+      fs.symlinkSync(sourceNodeModules, targetNodeModules, "dir");
+    }
+
+    fs.writeFileSync(
+      path.join(outputDir, "hardhat.config.ts"),
+      diamondSimulationHardhatConfigSource(),
+      "utf8",
+    );
+  }
+
+  private runDiamondSimulationCommand(
+    cwd: string,
+    command: string,
+    args: string[],
+  ): void {
+    try {
+      execFileSync(command, args, {
+        cwd,
+        env: { ...process.env, FORCE_COLOR: "0" },
+        stdio: "pipe",
+      });
+    } catch (error) {
+      const execError = error as {
+        stdout?: Buffer;
+        stderr?: Buffer;
+        message?: string;
+      };
+      throw new Error(
+        [
+          `Command failed: ${command} ${args.join(" ")}`,
+          execError.message ?? "",
+          execError.stdout?.toString() ?? "",
+          execError.stderr?.toString() ?? "",
+        ].join("\n"),
+      );
+    }
   }
 
   private replay(
@@ -481,4 +703,150 @@ export class Simulator {
     if (transition.label.guard && transition.label.guard.conditions.size > 0)
       return [...transition.label.guard.conditions.values()].join(" && ");
   }
+}
+
+function diamondSimulationHardhatConfigSource() {
+  return `import { HardhatUserConfig } from "hardhat/config";
+import hardhatViem from "@nomicfoundation/hardhat-viem";
+
+const config: HardhatUserConfig = {
+  solidity: {
+    version: "0.8.9",
+    settings: {
+      optimizer: {
+        enabled: true,
+        runs: 100,
+      },
+    },
+  },
+  networks: {
+    default: {
+      type: "edr-simulated",
+      chainType: "generic",
+      mining: { auto: true },
+    },
+  },
+  paths: {
+    sources: "contracts",
+    cache: "cache",
+    artifacts: "artifacts",
+    tests: "test",
+  },
+  plugins: [hardhatViem],
+};
+
+export default config;
+`;
+}
+
+function diamondSimulationTestSource() {
+  return `import fs from "node:fs";
+import path from "node:path";
+import { network } from "hardhat";
+import { strict as assert } from "node:assert";
+import { decodeEventLog, getAddress } from "viem/utils";
+
+const instructions = JSON.parse(
+  fs.readFileSync(path.join(process.cwd(), "diamond-simulation.input.json"), "utf8"),
+);
+const deployModule = await import("../contracts/generated/deployment/diamondCut.generated.ts");
+const deployDiamond = deployModule[\`deploy\${instructions.modelID}Diamond\`];
+if (typeof deployDiamond !== "function") {
+  throw new Error(\`Generated deploy function for \${instructions.modelID} not found\`);
+}
+const selectors = JSON.parse(
+  fs.readFileSync(
+    path.join(process.cwd(), "contracts", "generated", "deployment", "selectors.json"),
+    "utf8",
+  ),
+);
+const { viem } = await network.connect();
+
+const client = await viem.getPublicClient();
+const wallets = await viem.getWalletClients();
+const traces = instructions.traces.length > 0 ? instructions.traces : [[]];
+let finalResult = null;
+let eventsReplayed = 0;
+
+for (const trace of traces) {
+  const participants =
+    instructions.participants ??
+    wallets
+      .slice(0, instructions.participantCount)
+      .map((wallet) => wallet.account.address);
+  const deployed = await deployDiamond(participants, viem);
+  const processFacetAtDiamond = await viem.getContractAt(
+    "ProcessLogicFacet",
+    deployed.diamond.address,
+  );
+  const loupe = await viem.getContractAt("IDiamondLoupe", deployed.diamond.address);
+
+  for (const selector of selectors.facets.ProcessLogicFacet ?? []) {
+    assert.equal(
+      getAddress(await loupe.read.facetAddress([selector])),
+      getAddress(deployed.processFacet.address),
+    );
+  }
+  for (const [facetName, facetSelectors] of Object.entries(selectors.facets)) {
+    if (!deployed.customFacets[facetName]) continue;
+    for (const selector of facetSelectors) {
+      assert.equal(
+        getAddress(await loupe.read.facetAddress([selector])),
+        getAddress(deployed.customFacets[facetName].address),
+      );
+    }
+  }
+
+  for (const step of trace) {
+    const preState = Number(await processFacetAtDiamond.read.getTokenState());
+    const { request } = await client.simulateContract({
+      address: deployed.diamond.address,
+      abi: processFacetAtDiamond.abi,
+      functionName: "enact",
+      args: [BigInt(step.taskId)],
+      account: wallets[step.initiator].account,
+    });
+    const hash = await wallets[step.initiator].writeContract(request);
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, "success");
+    const postState = Number(await processFacetAtDiamond.read.getTokenState());
+    assert.notEqual(
+      postState,
+      preState,
+      \`Task \${step.modelID} did not change token state\`,
+    );
+    assert.ok(hasEvent(processFacetAtDiamond.abi, receipt.logs, "Task"));
+    eventsReplayed++;
+  }
+
+  finalResult = {
+    outputDir: process.cwd(),
+    diamondAddress: deployed.diamond.address,
+    facets: deployed.deployment.facets,
+    tracesReplayed: traces.length,
+    eventsReplayed,
+    finalTokenState: Number(await processFacetAtDiamond.read.getTokenState()),
+  };
+}
+
+fs.writeFileSync(
+  path.join(process.cwd(), "diamond-simulation.result.json"),
+  \`\${JSON.stringify(finalResult, null, 2)}\\n\`,
+  "utf8",
+);
+
+function hasEvent(abi, logs, eventName) {
+  return logs.some((log) => {
+    try {
+      return decodeEventLog({
+        abi,
+        data: log.data,
+        topics: log.topics,
+      }).eventName === eventName;
+    } catch {
+      return false;
+    }
+  });
+}
+`;
 }

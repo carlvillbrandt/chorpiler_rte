@@ -152,7 +152,7 @@ describe("Generation of edge cases", () => {
       await compileBpmn(parser, "sub-choreo-chained", [], [], false);
     });
 
-    it.only("Messages case to Sol Contract", async () => {
+    it("Messages case to Sol Contract", async () => {
       await compileBpmn(
         parser,
         "messages",
@@ -160,7 +160,7 @@ describe("Generation of edge cases", () => {
           new CaseVariable(
             "pizza_order",
             "string",
-            'string public pizza_order = ""',
+            'string public pizza_order = "";',
             false,
           ),
         ],

@@ -22,7 +22,7 @@ contract SubChoreo is IProcessExecution {
     return tokenState[0];
   }
 
-  function enact(uint id) external {
+  function enact(uint id) public {
     uint _tokenState = tokenState[0];
 
     console.log(

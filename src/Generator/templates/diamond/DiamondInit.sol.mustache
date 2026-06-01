@@ -1,0 +1,34 @@
+//SPDX-License-Identifier: MIT
+pragma solidity ^0.8.9;
+
+import "./IDiamondCut.sol";
+import "./IDiamondLoupe.sol";
+import "./IERC165.sol";
+import "./LibDiamond.sol";
+import "./ProcessStorage.sol";
+import "./IProcessLogicFacet.sol";
+
+contract DiamondInit {
+  function init(address[] memory participants_) external {
+    ProcessStorage.Layout storage ps = ProcessStorage.layout();
+    require(!ps.initialized, "Process already initialized");
+    require(
+      participants_.length == {{{numberOfParticipants}}},
+      "Invalid participant count"
+    );
+    ps.initialized = true;
+    ps.tokenState = 1;
+    {{#hasSubProcesses}}
+    ps.subProcessTokenState[0] = 1;
+    {{/hasSubProcesses}}
+    for (uint256 i; i < participants_.length; i++) {
+      ps.participants[i] = participants_[i];
+    }
+
+    LibDiamond.DiamondStorage storage ds = LibDiamond.diamondStorage();
+    ds.supportedInterfaces[type(IERC165).interfaceId] = true;
+    ds.supportedInterfaces[type(IDiamondCut).interfaceId] = true;
+    ds.supportedInterfaces[type(IDiamondLoupe).interfaceId] = true;
+    ds.supportedInterfaces[type(IProcessLogicFacet).interfaceId] = true;
+  }
+}

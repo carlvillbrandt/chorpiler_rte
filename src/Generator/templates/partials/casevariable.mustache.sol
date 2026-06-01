@@ -3,7 +3,7 @@
 {{{expression}}}
 {{/isInstanced}}
 {{#setters}}
-function {{{functionName}}}({{#isInstanced}}uint instance, {{/isInstanced}}{{{type}}} _{{{name}}}) external {
+function {{{functionName}}}({{#isInstanced}}uint instance, {{/isInstanced}}{{{parameterType}}} _{{{name}}}) external {
   {{^isInstanced}}
   {{{name}}} = _{{{name}}};
   {{/isInstanced}}

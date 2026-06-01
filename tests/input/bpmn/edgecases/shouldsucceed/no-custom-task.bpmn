@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_NoCustomTask" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:choreography id="NoCustomTaskProcess">
+    <bpmn:participant id="Participant_A" name="A" />
+    <bpmn:participant id="Participant_B" name="B" />
+    <bpmn:startEvent id="StartEvent_NoCustomTask">
+      <bpmn:outgoing>Flow_Start_Task</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:choreographyTask id="Task_Normal" name="Normal Task" initiatingParticipantRef="Participant_A">
+      <bpmn:incoming>Flow_Start_Task</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_End</bpmn:outgoing>
+      <bpmn:participantRef>Participant_A</bpmn:participantRef>
+      <bpmn:participantRef>Participant_B</bpmn:participantRef>
+    </bpmn:choreographyTask>
+    <bpmn:endEvent id="EndEvent_NoCustomTask">
+      <bpmn:incoming>Flow_Task_End</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Task" sourceRef="StartEvent_NoCustomTask" targetRef="Task_Normal" />
+    <bpmn:sequenceFlow id="Flow_Task_End" sourceRef="Task_Normal" targetRef="EndEvent_NoCustomTask" />
+  </bpmn:choreography>
+</bpmn:definitions>

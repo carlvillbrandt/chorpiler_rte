@@ -5,13 +5,17 @@
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "type": "module",
+  "bin": {
+    "chorpiler": "lib/cli.js"
+  },
   "files": [
     "lib/**/*"
   ],
   "scripts": {
-    "test": "npm run test/pckg && npm run test/simu && npm run test/comp && npx hardhat compile && npm run test/exec",
+    "test": "npm run test/pckg && npm run test/simu && npm run test/comp && npm run test/rte && npx hardhat compile && npm run test/exec",
     "test/pckg": "node --import tsx/esm --test tests/index.test.ts",
     "test/comp": "node --import tsx/esm --test tests/parser.test.ts && node --import tsx/esm --test tests/generator.test.ts",
+    "test/rte": "node --import tsx/esm --test tests/name-utils.test.ts tests/selector-diff.test.ts tests/file-set-writer.test.ts tests/encoding-custom-logic.test.ts tests/diamond/*.test.ts tests/sync/*.test.ts",
     "test/exec": "node --import tsx/esm --test tests/execution.test.ts",
     "test/call": "node --import tsx/esm --test tests/callchoreos.test.ts",
     "test/debg": "node --import tsx/esm --test --test-only tests/generator.test.ts",
@@ -42,6 +46,7 @@
     "viem": "^2.44.1"
   },
   "dependencies": {
+    "@solidity-parser/parser": "^0.20.2",
     "fast-xml-parser": "^5.3.3",
     "mustache": "^4.2.0",
     "prettier": "^3.8.1",

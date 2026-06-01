@@ -14,7 +14,7 @@ contract Messages is IProcessExecution {
   event Task(uint id);
 
   // Case Variable pizza_order
-  string public pizza_order = ""
+  string public pizza_order = "";
 
   constructor(address[3] memory _participants) {
     participants = _participants;
@@ -24,7 +24,7 @@ contract Messages is IProcessExecution {
     return tokenState;
   }
 
-  function ChoreographyTask_0hy9n0g(string _pizza_order) external {
+  function ChoreographyTask_0hy9n0g(string memory _pizza_order) external {
     require(tokenState & 1 == 1);
     require(msg.sender == participants[0], "Invalid initiator");
 
@@ -32,7 +32,7 @@ contract Messages is IProcessExecution {
     tokenState = 2;
     console.log(
       "ChoreographyTask_0hy9n0g: new token state is %d",
-       _tokenState
+       tokenState
     );
 
     if (tokenState != 0) {
@@ -40,7 +40,7 @@ contract Messages is IProcessExecution {
     }
   }
 
-  function ChoreographyTask_175oxwe(string _pizza_order) external {
+  function ChoreographyTask_175oxwe(string memory _pizza_order) external {
     require(tokenState & 4 == 4);
     require(msg.sender == participants[2], "Invalid initiator");
 
@@ -48,7 +48,7 @@ contract Messages is IProcessExecution {
     tokenState = 0;
     console.log(
       "ChoreographyTask_175oxwe: new token state is %d",
-       _tokenState
+       tokenState
     );
 
     if (tokenState != 0) {
@@ -56,16 +56,16 @@ contract Messages is IProcessExecution {
     }
   }
 
-  function ChoreographyTask_1l3cbhv(string _pizza_order) external {
+  function ChoreographyTask_1l3cbhv(string memory _pizza_order) external {
     require(tokenState & 4 == 4);
     require(msg.sender == participants[2], "Invalid initiator");
-require(pizza_order == "tuna", "Decision condition not met");
+require(keccak256(bytes(pizza_order)) == keccak256(bytes("tuna")), "Decision condition not met");
 
     pizza_order = _pizza_order;
     tokenState = 0;
     console.log(
       "ChoreographyTask_1l3cbhv: new token state is %d",
-       _tokenState
+       tokenState
     );
 
     if (tokenState != 0) {
@@ -73,7 +73,7 @@ require(pizza_order == "tuna", "Decision condition not met");
     }
   }
 
-  function enact(uint id) external {
+  function enact(uint id) public {
     uint _tokenState = tokenState;
 
     console.log(
@@ -84,6 +84,15 @@ require(pizza_order == "tuna", "Decision condition not met");
     );
     while(_tokenState != 0) {
       if (_tokenState & 1 == 1) {
+        // <--- ChoreographyTask_0hy9n0g order pizza --->
+        if (1 == id && msg.sender == participants[0]) {
+          // <--- custom code for task here --->
+          _tokenState &= ~uint(1);
+          _tokenState |= 2;
+          emit Task(1);
+          id = 0;
+          continue;
+        }
       }
       if (_tokenState & 2 == 2) {
         // <--- ChoreographyTask_1m3qduh hand over pizza --->
@@ -97,6 +106,26 @@ require(pizza_order == "tuna", "Decision condition not met");
         }
       }
       if (_tokenState & 4 == 4) {
+        if (keccak256(bytes(pizza_order)) == keccak256(bytes("tuna"))) {
+          // <--- ChoreographyTask_1l3cbhv New Activity --->
+          if (4 == id && msg.sender == participants[2]) {
+            // <--- custom code for task here --->
+            _tokenState &= ~uint(4);
+            _tokenState |= 0;
+            emit Task(4);
+            break; // is end
+          }
+        }
+        else {
+          // <--- ChoreographyTask_175oxwe deliver pizza --->
+          if (3 == id && msg.sender == participants[2]) {
+            // <--- custom code for task here --->
+            _tokenState &= ~uint(4);
+            _tokenState |= 0;
+            emit Task(3);
+            break; // is end
+          }
+        }
       }
       break;
     }

@@ -45,7 +45,7 @@ export async function contractsFixture() {
 await networkHelpers.loadFixture(contractsFixture);
 debugLog("Connected to client: " + networkName);
 
-describe.only("Execute all contracts by replaying xes logs in output/contracts", () => {
+describe("Execute all contracts by replaying xes logs in output/contracts", () => {
   // Example usage of helper functions:
   // const tokenState = await getTokenState(client, contract);
   // await enact(client, wallets[0], contract, 1);

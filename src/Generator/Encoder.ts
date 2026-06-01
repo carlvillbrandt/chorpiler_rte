@@ -14,6 +14,10 @@ import { LabelType, TaskLabel } from "../Parser/Elements/Label.js";
 import { CallType } from "../Parser/Elements/Call.js";
 import { Guard } from "../Parser/Elements/Guard.js";
 import { Participant } from "../Parser/Elements/Participant.js";
+import {
+  customFacetNameForProcess,
+  customFunctionNameForTask,
+} from "./NameUtils.js";
 
 const loggingEnabled = false; // Toggleable logging
 
@@ -182,6 +186,7 @@ export class INetEncoder {
       const defaultBranch = element.label.guard
         ? element.label.guard.default
         : undefined;
+      const customLogic = this.encodeCustomLogic(element);
 
       // determine sequence flows
       // console.log("ID", references.get(element.id));
@@ -230,6 +235,7 @@ export class INetEncoder {
             condition,
             isEnd,
             defaultBranch,
+            customLogic,
           }),
         );
       } else if (element.label instanceof TaskLabel) {
@@ -247,6 +253,7 @@ export class INetEncoder {
             isEnd,
             defaultBranch,
             message: element.label.message,
+            customLogic,
           }),
         );
       }
@@ -375,7 +382,41 @@ export class INetEncoder {
   }
 
   private buildCondition(guard: Guard) {
-    return [...guard.conditions.values()].join(" && ");
+    return [...guard.conditions.values()]
+      .map((condition) => this.normalizeSolidityCondition(condition))
+      .join(" && ");
+  }
+
+  private normalizeSolidityCondition(condition: string): string {
+    return condition
+      .replace(
+        /\b([A-Za-z_][A-Za-z0-9_]*)\s*==\s*"([^"]*)"/g,
+        'keccak256(bytes($1)) == keccak256(bytes("$2"))',
+      )
+      .replace(
+        /\b([A-Za-z_][A-Za-z0-9_]*)\s*!=\s*"([^"]*)"/g,
+        'keccak256(bytes($1)) != keccak256(bytes("$2"))',
+      );
+  }
+
+  private encodeCustomLogic(
+    element: Transition,
+  ): Encoding.CustomLogicEncoding | null {
+    if (element.customLogic?.requiresCustomLogic !== true) return null;
+    const taskName =
+      element.label instanceof TaskLabel ? element.label.name : element.id;
+
+    return {
+      requiresCustomLogic: true,
+      facetName:
+        element.customLogic.facetName ??
+        customFacetNameForProcess(this.mainEncoded.modelID),
+      functionName:
+        element.customLogic.functionName ??
+        customFunctionNameForTask(taskName, element.id),
+      bindId: element.customLogic.bindId ?? element.id,
+      selector: element.customLogic.selector,
+    };
   }
 
   /**
@@ -729,6 +770,9 @@ export class INetEncoder {
 
     if (copyFrom.calls.length > 0) {
       for (const to of copyTo) to.calls.push(...copyFrom.calls);
+    }
+    if (copyFrom.customLogic) {
+      for (const to of copyTo) to.customLogic = copyFrom.customLogic;
     }
     // adjust subnet source and target if necessary
     // for (const subNet of this.mainEncoded.subProcesses.values()) {
