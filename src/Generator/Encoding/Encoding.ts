@@ -72,8 +72,7 @@ export interface CustomLogicEncoding {
   requiresCustomLogic: boolean;
   facetName: string;
   functionName: string;
-  bindId: string;
-  selector?: string;
+  taskId: string;
 }
 
 interface TransitionParams {

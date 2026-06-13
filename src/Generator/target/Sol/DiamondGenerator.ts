@@ -23,10 +23,7 @@ import {
   SelectorDiff,
   SelectorEntry,
 } from "../../SelectorDiff.js";
-import {
-  CompileOptionsInput,
-  TemplateEngine,
-} from "../../TemplateEngine.js";
+import { CompileOptionsInput, TemplateEngine } from "../../TemplateEngine.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,7 +37,7 @@ const scriptTemplateDir = path.join(
 );
 
 interface CustomTaskView {
-  bindId: string;
+  taskId: string;
   taskName: string;
   functionName: string;
   facetName: string;
@@ -182,7 +179,9 @@ export default class SolDiamondContractGenerator extends TemplateEngine {
         ),
       );
 
-      for (const [facetName, tasks] of this.groupCustomTasks(view.customTasks)) {
+      for (const [facetName, tasks] of this.groupCustomTasks(
+        view.customTasks,
+      )) {
         files.push(
           customSol(
             `contracts/custom/${facetName}.sol`,

@@ -52,6 +52,7 @@ describe("NPM Package", () => {
       const gens = chorpiler.generators;
       assert.ok("sol" in gens);
       assert.ok("DefaultContractGenerator" in gens.sol);
+      assert.ok("DiamondContractGenerator" in gens.sol);
       assert.ok("StateChannelContractGenerator" in gens.sol);
     });
 
@@ -64,6 +65,11 @@ describe("NPM Package", () => {
       assert.strictEqual(
         typeof chorpiler.generators.sol.StateChannelContractGenerator.prototype
           .compile,
+        "function",
+      );
+      assert.strictEqual(
+        typeof chorpiler.generators.sol.DiamondContractGenerator.prototype
+          .compileFiles,
         "function",
       );
     });

@@ -11,12 +11,7 @@ describe("custom logic encoding", () => {
     const parser = new INetFastXMLParser();
     const [iNet] = await parser.fromXML(
       fs.readFileSync(
-        path.join(
-          BPMN_PATH,
-          "edgecases",
-          "shouldsucceed",
-          "custom-task.bpmn",
-        ),
+        path.join(BPMN_PATH, "edgecases", "shouldsucceed", "custom-task.bpmn"),
       ),
     );
     const encoding = new INetEncoder().generate(iNet, {
@@ -29,6 +24,7 @@ describe("custom logic encoding", () => {
     assert.equal(transition?.customLogic?.requiresCustomLogic, true);
     assert.equal(transition?.customLogic?.facetName, "TaxFacet");
     assert.equal(transition?.customLogic?.functionName, "calculateTax");
+    assert.equal(transition?.customLogic?.taskId, "Task_CalculateTax");
 
     const [plainNet] = await parser.fromXML(
       fs.readFileSync(
@@ -46,6 +42,9 @@ describe("custom logic encoding", () => {
       events: false,
       debug: false,
     });
-    assert.equal(plainEncoding.transitions.get("Task_Normal")?.customLogic, null);
+    assert.equal(
+      plainEncoding.transitions.get("Task_Normal")?.customLogic,
+      null,
+    );
   });
 });

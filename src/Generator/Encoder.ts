@@ -414,8 +414,7 @@ export class INetEncoder {
       functionName:
         element.customLogic.functionName ??
         customFunctionNameForTask(taskName, element.id),
-      bindId: element.customLogic.bindId ?? element.id,
-      selector: element.customLogic.selector,
+      taskId: element.id,
     };
   }
 

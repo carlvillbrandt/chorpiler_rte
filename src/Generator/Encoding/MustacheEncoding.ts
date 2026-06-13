@@ -35,7 +35,7 @@ class MustacheProcessEncoding {
   static fromEncoding(
     encoding: Encoding.Process,
     isInstanced: boolean = false,
-    customTaskByBindId: Map<string, CustomTask> = new Map(),
+    customTaskByTaskId: Map<string, CustomTask> = new Map(),
   ) {
     const states = new Map<number, Encoding.Transition[]>();
     const taskWithCaseVar = new Array<TaskWithCaseVar>();
@@ -54,7 +54,7 @@ class MustacheProcessEncoding {
                 this.convertTransition(
                   transition,
                   isInstanced,
-                  customTaskByBindId,
+                  customTaskByTaskId,
                 ),
                 transition.message,
               ),
@@ -78,7 +78,7 @@ class MustacheProcessEncoding {
         states,
         isInstanced,
         new Set(),
-        customTaskByBindId,
+        customTaskByTaskId,
       ),
       taskWithCaseVar,
     );
@@ -88,7 +88,7 @@ class MustacheProcessEncoding {
     states: Map<number, Encoding.Transition[]>,
     isInstanced: boolean,
     excludeTransitions: Set<Encoding.Transition> = new Set(),
-    customTaskByBindId: Map<string, CustomTask> = new Map(),
+    customTaskByTaskId: Map<string, CustomTask> = new Map(),
   ): State[] {
     const stateArray = Array.from(states.entries()).map(
       ([consume, transitions]) => {
@@ -100,7 +100,7 @@ class MustacheProcessEncoding {
         return new State(
           consume.toString(),
           filteredTransitions.map((t) =>
-            this.convertTransition(t, isInstanced, customTaskByBindId),
+            this.convertTransition(t, isInstanced, customTaskByTaskId),
           ),
         );
       },
@@ -115,10 +115,10 @@ class MustacheProcessEncoding {
   private static convertTransition(
     t: Encoding.Transition,
     isInstanced: boolean,
-    customTaskByBindId: Map<string, CustomTask> = new Map(),
+    customTaskByTaskId: Map<string, CustomTask> = new Map(),
   ): Transition {
     const customTask = t.customLogic
-      ? customTaskByBindId.get(t.customLogic.bindId) ?? null
+      ? (customTaskByTaskId.get(t.customLogic.taskId) ?? null)
       : null;
     return new Transition(
       t.consume.toString(),
@@ -178,20 +178,20 @@ export class MustacheEncoding
 
   static fromEncoding(encoding: Encoding.MainProcess): MustacheEncoding {
     const customTasks = collectCustomTasks(encoding);
-    const customTaskByBindId = new Map(
-      customTasks.map((task) => [task.bindId, task]),
+    const customTaskByTaskId = new Map(
+      customTasks.map((task) => [task.taskId, task]),
     );
     const main = MustacheProcessEncoding.fromEncoding(
       encoding,
       encoding.isInstanced,
-      customTaskByBindId,
+      customTaskByTaskId,
     );
     const subProcesses = Array.from(encoding.subProcesses.values()).map(
       (subProcess) =>
         MustacheProcessEncoding.fromEncoding(
           subProcess,
           encoding.isInstanced,
-          customTaskByBindId,
+          customTaskByTaskId,
         ),
     );
     //console.log(encoding.states);
@@ -447,7 +447,7 @@ class CustomTask {
   public last = false;
 
   constructor(
-    public bindId: string,
+    public taskId: string,
     public taskName: string,
     public functionName: string,
     public facetName: string,
@@ -475,15 +475,18 @@ function collectCustomTasks(encoding: Encoding.MainProcess): CustomTask[] {
   const functionCounts = new Map<string, number>();
   for (const transition of customTransitions) {
     const functionName = transition.customLogic!.functionName;
-    functionCounts.set(functionName, (functionCounts.get(functionName) ?? 0) + 1);
+    functionCounts.set(
+      functionName,
+      (functionCounts.get(functionName) ?? 0) + 1,
+    );
   }
 
-  const seenBindings = new Set<string>();
+  const seenTaskIds = new Set<string>();
   const tasks = customTransitions
     .filter((transition) => {
-      const bindId = transition.customLogic!.bindId;
-      if (seenBindings.has(bindId)) return false;
-      seenBindings.add(bindId);
+      const taskId = transition.customLogic!.taskId;
+      if (seenTaskIds.has(taskId)) return false;
+      seenTaskIds.add(taskId);
       return true;
     })
     .map((transition) => {
@@ -491,13 +494,13 @@ function collectCustomTasks(encoding: Encoding.MainProcess): CustomTask[] {
       const taskName =
         transition instanceof Encoding.InitiatedTransition
           ? transition.taskName
-          : customLogic.bindId;
+          : customLogic.taskId;
       const functionName =
         (functionCounts.get(customLogic.functionName) ?? 0) > 1
-          ? `${customLogic.functionName}_${shortStableSuffix(customLogic.bindId)}`
+          ? `${customLogic.functionName}_${shortStableSuffix(customLogic.taskId)}`
           : customLogic.functionName;
       return new CustomTask(
-        customLogic.bindId,
+        customLogic.taskId,
         taskName,
         functionName,
         customLogic.facetName,

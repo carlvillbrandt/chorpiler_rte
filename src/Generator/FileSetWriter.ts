@@ -5,6 +5,7 @@ import { GeneratedFileSet } from "./GeneratedFile.js";
 export interface WriteFileSetOptions {
   rootDir: string;
   dryRun?: boolean;
+  cleanGenerated?: boolean;
 }
 
 export interface WriteFileSetResult {
@@ -23,6 +24,18 @@ export function writeGeneratedFileSet(
     skipped: [],
     wouldWrite: [],
   };
+
+  if (options.cleanGenerated && !options.dryRun) {
+    const generatedDir = path.resolve(rootDir, "contracts/generated");
+    const generatedRelative = path.relative(rootDir, generatedDir);
+    if (
+      generatedRelative.startsWith("..") ||
+      path.isAbsolute(generatedRelative)
+    ) {
+      throw new Error("Generated directory escapes output root");
+    }
+    fs.rmSync(generatedDir, { recursive: true, force: true });
+  }
 
   for (const file of fileSet.files) {
     if (path.isAbsolute(file.path)) {

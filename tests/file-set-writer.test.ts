@@ -54,4 +54,32 @@ describe("file-set writer", () => {
       /escapes output root/,
     );
   });
+
+  it("cleans stale generated files without deleting custom facets", () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "chorpiler-writer-"));
+    const staleGenerated = path.join(rootDir, "contracts/generated/Stale.sol");
+    const customFacet = path.join(rootDir, "contracts/custom/RulesFacet.sol");
+    fs.mkdirSync(path.dirname(staleGenerated), { recursive: true });
+    fs.mkdirSync(path.dirname(customFacet), { recursive: true });
+    fs.writeFileSync(staleGenerated, "stale");
+    fs.writeFileSync(customFacet, "developer edit");
+
+    writeGeneratedFileSet(
+      {
+        encoding: new TriggerEncoding(0),
+        files: [generatedSol("contracts/generated/Fresh.sol", "fresh")],
+      },
+      { rootDir, cleanGenerated: true },
+    );
+
+    assert.equal(fs.existsSync(staleGenerated), false);
+    assert.equal(
+      fs.readFileSync(
+        path.join(rootDir, "contracts/generated/Fresh.sol"),
+        "utf8",
+      ),
+      "fresh",
+    );
+    assert.equal(fs.readFileSync(customFacet, "utf8"), "developer edit");
+  });
 });

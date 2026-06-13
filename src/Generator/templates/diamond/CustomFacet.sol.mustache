@@ -4,13 +4,12 @@ pragma solidity ^0.8.9;
 import "../generated/ICustomTasks.sol";
 
 contract {{{customFacetName}}} is {{{customInterfaceName}}} {
-  event CustomTaskExecuted(bytes32 bindId);
+  event CustomTaskExecuted(bytes32 taskId);
 
   {{#tasks}}
   /// @inheritdoc {{{customInterfaceName}}}
-  /// @custom:chorpiler-bind {{{bindId}}}
   function {{{functionName}}}() external override {
-    emit CustomTaskExecuted(keccak256(bytes("{{{bindId}}}")));
+    emit CustomTaskExecuted(keccak256(bytes("{{{taskId}}}")));
   }
 
   {{/tasks}}

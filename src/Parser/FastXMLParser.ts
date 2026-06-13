@@ -253,7 +253,9 @@ export class INetFastXMLParser implements INetParser {
 
     private getExtensionProperties(element: any): Map<string, string> {
       const properties = new Map<string, string>();
-      const extensionElements = this.asArray(element?.[Elements.extensionElements]);
+      const extensionElements = this.asArray(
+        element?.[Elements.extensionElements],
+      );
 
       for (const extensionElement of extensionElements) {
         const propertyContainers = this.asArray(
@@ -277,20 +279,18 @@ export class INetFastXMLParser implements INetParser {
     private parseCustomLogic(element: any): CustomLogicBinding | undefined {
       const extensionProperties = this.getExtensionProperties(element);
       const facetMarker = extensionProperties.get("customFacet");
-      const requiresCustomLogic = extensionProperties.get("requiresCustomLogic");
+      const requiresCustomLogic = extensionProperties.get(
+        "requiresCustomLogic",
+      );
       const facetName = extensionProperties.get("customFacetName");
       const functionName = extensionProperties.get("customFunction");
-      const bindId = extensionProperties.get("chorpilerBind");
-      const selector = extensionProperties.get("customSelector");
 
       const explicitTrueValues = new Set(["true", "1", "yes"]);
       const hasCustomProperty =
         facetMarker != null ||
         requiresCustomLogic != null ||
         facetName != null ||
-        functionName != null ||
-        bindId != null ||
-        selector != null;
+        functionName != null;
 
       const markedTrue =
         explicitTrueValues.has((facetMarker ?? "").toLowerCase()) ||
@@ -304,9 +304,6 @@ export class INetFastXMLParser implements INetParser {
         requiresCustomLogic: true,
         facetName,
         functionName,
-        bindId: bindId ?? element[Properties.id],
-        selector,
-        source: "bpmn-extension",
       };
     }
 

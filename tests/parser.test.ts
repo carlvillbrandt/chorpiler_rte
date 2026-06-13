@@ -116,7 +116,6 @@ describe("Test BPMN choreography parsing", () => {
         assert.equal(transition.customLogic?.requiresCustomLogic, true);
         assert.equal(transition.customLogic?.facetName, "TaxFacet");
         assert.equal(transition.customLogic?.functionName, "calculateTax");
-        assert.equal(transition.customLogic?.bindId, "Task_CalculateTax");
       });
 
       it("leaves tasks without extension metadata unchanged", async () => {

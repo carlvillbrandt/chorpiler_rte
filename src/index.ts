@@ -51,8 +51,4 @@ export * from "./Parser/InteractionNet.js";
 export * from "./Parser/Parser.js";
 export * from "./Parser/InteractionNet.js";
 
-export * from "./Sync/BpmnMutator.js";
-export * from "./Sync/SolidityCustomFacetParser.js";
-export * from "./Sync/SyncService.js";
-
 export * from "./util/EventLog/XESParser.js";
