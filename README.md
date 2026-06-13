@@ -62,6 +62,40 @@ return contractGenerator.compile().then((gen) => {
 
 For usage see also the tests defined in `tests/compiler`. For usage of the resulting smart contracts also see `tests/output`.
 
+### Run the Forward Trip After BPMN Changes
+
+After editing and saving the BPMN model, regenerate the Solidity contracts into
+the same output directory:
+
+```bash
+cd "/Users/carlvillbrandt/ISDO Seminar/chorpiler"
+
+node --import tsx/esm src/cli.ts generate \
+  --bpmn /tmp/chorpiler-forward/example-customized.bpmn \
+  --out /tmp/chorpiler-forward \
+  --events
+```
+
+This command performs the forward trip:
+
+```text
+edited BPMN -> regenerated Diamond Solidity contracts
+```
+
+It rebuilds `/tmp/chorpiler-forward/contracts/generated`, preserves existing
+implementations under `/tmp/chorpiler-forward/contracts/custom`, creates
+missing custom facets, and updates the selector and Diamond-cut metadata.
+
+Inspect the generated changes with:
+
+```bash
+cat /tmp/chorpiler-forward/contracts/generated/deployment/selector-diff.json
+find /tmp/chorpiler-forward/contracts -maxdepth 3 -type f | sort
+```
+
+Run the same generation command after every later BPMN change. The BPMN remains
+the source of truth; changes to custom Solidity facets do not modify the BPMN.
+
 ### Case Variables & Data-Based Decisions
 
 > TODO:
