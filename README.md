@@ -62,39 +62,199 @@ return contractGenerator.compile().then((gen) => {
 
 For usage see also the tests defined in `tests/compiler`. For usage of the resulting smart contracts also see `tests/output`.
 
-### Run the Forward Trip After BPMN Changes
+### Diamond Forward-Trip Example
 
-After editing and saving the BPMN model, regenerate the Solidity contracts into
-the same output directory:
+This example demonstrates the complete pipeline:
+
+```text
+initial BPMN
+  -> initial Diamond contracts
+  -> automatically customized BPMN copy
+  -> regenerated contracts
+  -> local Hardhat deployment and process execution
+```
+
+Run every command from the repository directory:
 
 ```bash
 cd "/Users/carlvillbrandt/ISDO Seminar/chorpiler"
+```
 
+The example writes its results to `/tmp/chorpiler-forward`. On macOS, `/tmp` is
+a system directory outside this repository and may also appear as
+`/private/tmp`. Open the generated output in Finder with:
+
+```bash
+open /tmp/chorpiler-forward
+```
+
+#### 1. Generate the Initial Contracts
+
+Install dependencies and build Chorpiler:
+
+```bash
+npm install
+npm run build
+```
+
+Generate contracts from the included BPMN model, which initially has no custom
+task binding:
+
+```bash
+node --import tsx/esm src/cli.ts generate \
+  --bpmn tests/input/bpmn/diamond/no-custom-task.bpmn \
+  --out /tmp/chorpiler-forward \
+  --events
+```
+
+The important output directories are:
+
+```text
+/tmp/chorpiler-forward/contracts/generated/  machine-generated contracts
+/tmp/chorpiler-forward/contracts/custom/     developer-owned custom facets
+```
+
+Files under `contracts/generated` are replaced during regeneration. Existing
+files under `contracts/custom` are preserved.
+
+#### 2. Run the Automatic BPMN Customization
+
+```bash
+npm run demo:forward-trip
+```
+
+The script `scripts/example-forward-trip.ts`:
+
+1. Copies `no-custom-task.bpmn` without changing the original file.
+2. Adds a custom binding for `Task_Normal`.
+3. Binds that task to `ExampleFacet.exampleCustomTask`.
+4. Writes `/tmp/chorpiler-forward/example-customized.bpmn`.
+5. Runs the generator and creates `contracts/custom/ExampleFacet.sol`.
+
+The resulting relationship is:
+
+```text
+BPMN Task_Normal -> ExampleFacet.exampleCustomTask()
+```
+
+#### 3. Run the Forward Trip for the Customized BPMN
+
+Regenerate into the same output directory using the customized BPMN as the
+source of truth:
+
+```bash
 node --import tsx/esm src/cli.ts generate \
   --bpmn /tmp/chorpiler-forward/example-customized.bpmn \
   --out /tmp/chorpiler-forward \
   --events
 ```
 
-This command performs the forward trip:
+This is the actual forward trip:
 
 ```text
-edited BPMN -> regenerated Diamond Solidity contracts
+customized BPMN -> regenerated Diamond Solidity contracts
 ```
 
-It rebuilds `/tmp/chorpiler-forward/contracts/generated`, preserves existing
-implementations under `/tmp/chorpiler-forward/contracts/custom`, creates
-missing custom facets, and updates the selector and Diamond-cut metadata.
+It rebuilds `contracts/generated`, preserves `ExampleFacet.sol`, creates any
+missing custom facet scaffolds, and calculates selector changes required by the
+Diamond.
 
-Inspect the generated changes with:
+Inspect the result:
 
 ```bash
-cat /tmp/chorpiler-forward/contracts/generated/deployment/selector-diff.json
 find /tmp/chorpiler-forward/contracts -maxdepth 3 -type f | sort
+cat /tmp/chorpiler-forward/contracts/generated/deployment/selector-diff.json
 ```
 
-Run the same generation command after every later BPMN change. The BPMN remains
-the source of truth; changes to custom Solidity facets do not modify the BPMN.
+#### Traceability Between BPMN and Solidity
+
+Chorpiler uses unidirectional, ID-based traceability. The BPMN task ID is the
+stable link carried from the model into the generated contracts and metadata:
+
+```text
+BPMN task ID -> encoded task ID -> custom function -> facet selector
+```
+
+The generated traceability files include:
+
+- `*.trigger-encoding.json`: maps BPMN task and participant IDs to their numeric
+  contract encodings.
+- `deployment/selectors.json`: maps Solidity signatures and selectors to their
+  facets.
+- `deployment/selector-diff.json`: records selectors that were added, replaced,
+  removed, or left unchanged after regeneration.
+
+The BPMN remains the source of truth. Editing a custom Solidity facet does not
+modify the BPMN.
+
+#### 4. Deploy the Generated Contracts on Local Hardhat
+
+The simulator uses the exact customized BPMN and output directory from the
+previous steps. It regenerates and compiles the contracts, deploys the Diamond
+and all facets, initializes the process, verifies selector routing, and executes
+the example process through the Diamond proxy:
+
+```bash
+node --import tsx/esm - <<'EOF'
+import { Simulator } from "./src/Simulator/Simulator.ts";
+
+const simulator = new Simulator({ logging: { enabled: false } });
+const result = await simulator.simulateDiamondExecution({
+  bpmnPath: "/tmp/chorpiler-forward/example-customized.bpmn",
+  outputDir: "/tmp/chorpiler-forward",
+});
+
+console.log(JSON.stringify(result, null, 2));
+EOF
+```
+
+A successful result contains:
+
+- a `diamondAddress`;
+- addresses for `ProcessLogicFacet` and `ExampleFacet`;
+- `tracesReplayed: 1` and `eventsReplayed: 1`;
+- `finalTokenState: 0`, indicating that the example process completed.
+
+Deployment addresses are also written to:
+
+```bash
+cat /tmp/chorpiler-forward/contracts/generated/deployment/addresses.json
+```
+
+This is an in-process Hardhat blockchain. Its state disappears when the command
+finishes, but the generated files, artifacts, results, and address record remain
+under `/tmp/chorpiler-forward`. Rerun the deployment command to create a fresh
+local deployment.
+
+#### 5. Run the Forward-Generation Test Suite
+
+```bash
+npm run test/rte
+```
+
+This command tests the complete forward-engineering pipeline at several levels:
+
+- **BPMN metadata parsing and encoding:** custom facet and function properties
+  reach the encoded transition with the original BPMN task ID.
+- **Naming and selectors:** generated Solidity names, signatures, and function
+  selectors are deterministic and valid.
+- **Diamond generation:** all required contracts, interfaces, custom facet
+  scaffolds, deployment scripts, and selector metadata are emitted.
+- **File ownership:** generated files are replaced, stale generated files are
+  removed, and developer-owned custom facets are preserved.
+- **Upgrade calculation:** selector additions, replacements, removals, and
+  unchanged mappings are classified correctly.
+- **Automatic edit script:** the BPMN copy receives the custom metadata and its
+  `ExampleFacet` contract is generated.
+- **CLI regeneration:** rerunning the forward trip preserves custom code and
+  repoints changed selectors to the correct facet.
+- **Hardhat runtime:** generated contracts compile, the Diamond and facets
+  deploy, selectors route to the expected facets, and a BPMN trace executes
+  through the Diamond proxy to completion.
+
+The suite passes only when all reported tests finish with zero failures. It
+validates the included supported examples; it is not a guarantee that every
+arbitrary BPMN construct is supported.
 
 ### Case Variables & Data-Based Decisions
 
