@@ -74,15 +74,19 @@ initial BPMN
   -> local Hardhat deployment and process execution
 ```
 
-Run every command from the repository directory:
+Run every command from the local repository directory you cloned:
 
 ```bash
-cd "/Users/carlvillbrandt/ISDO Seminar/chorpiler"
+cd path/to/chorpiler
 ```
+
+Use Node.js 20 or newer for this workflow, because the local Hardhat
+deployment dependencies require a modern Node runtime.
 
 The example writes its results to `/tmp/chorpiler-forward`. On macOS, `/tmp` is
 a system directory outside this repository and may also appear as
-`/private/tmp`. Open the generated output in Finder with:
+`/private/tmp`. After running at least one generation step, open the generated
+output in Finder with:
 
 ```bash
 open /tmp/chorpiler-forward
@@ -123,6 +127,10 @@ files under `contracts/custom` are preserved.
 npm run demo:forward-trip
 ```
 
+This command is a convenience demo for the evaluation workflow. It both edits a
+copy of the BPMN file and immediately runs generation once so that the generated
+custom facet scaffold can be inspected.
+
 The script `scripts/example-forward-trip.ts`:
 
 1. Copies `no-custom-task.bpmn` without changing the original file.
@@ -140,7 +148,7 @@ BPMN Task_Normal -> ExampleFacet.exampleCustomTask()
 #### 3. Run the Forward Trip for the Customized BPMN
 
 Regenerate into the same output directory using the customized BPMN as the
-source of truth:
+source of truth. This is the command to rerun after any later BPMN edit:
 
 ```bash
 node --import tsx/esm src/cli.ts generate \
@@ -186,6 +194,36 @@ The generated traceability files include:
 
 The BPMN remains the source of truth. Editing a custom Solidity facet does not
 modify the BPMN.
+
+#### Main Implementation and Test Locations
+
+The forward-only round-trip engineering implementation is spread across these
+main files:
+
+- `src/cli.ts`: command-line entry point for `generate`.
+- `scripts/example-forward-trip.ts`: demo script that edits a BPMN copy, adds
+  custom-task metadata, and runs generation.
+- `src/Parser/FastXMLParser.ts` and `src/Parser/Elements/CustomLogic.ts`: parse
+  BPMN extension properties for custom tasks.
+- `src/Generator/Encoder.ts` and
+  `src/Generator/Encoding/MustacheEncoding.ts`: encode BPMN tasks,
+  participants, token transitions, and custom bindings for generation.
+- `src/Generator/target/Sol/DiamondGenerator.ts`: creates the Diamond contract
+  file set, selector metadata, trigger encoding, deployment scripts, and custom
+  facet scaffolds.
+- `src/Generator/FileSetWriter.ts`: overwrites machine-generated files while
+  preserving developer-owned custom facets.
+- `src/Generator/SelectorDiff.ts`: classifies selector additions,
+  replacements, removals, and unchanged mappings.
+- `src/Generator/templates/diamond/`: Solidity templates for the Diamond proxy,
+  facets, interfaces, and generated process logic.
+- `src/Simulator/Simulator.ts`: compiles, deploys, and executes generated
+  Diamond contracts on a local Hardhat network.
+
+The automated RTE test suite is run with `npm run test/rte`. Its test files are
+located in `tests/name-utils.test.ts`, `tests/selector-diff.test.ts`,
+`tests/file-set-writer.test.ts`, `tests/encoding-custom-logic.test.ts`, and
+`tests/diamond/`.
 
 #### 4. Deploy the Generated Contracts on Local Hardhat
 
